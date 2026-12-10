@@ -1,0 +1,136 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official OmniTools image
+    # (iib0011/omni-tools on
+    # Docker Hub, the project's
+    # own image per its README),
+    # version-pinned to the
+    # 0.7.0 tag for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not
+    # latest. The image is
+    # bundled unmodified.
+    # OmniTools is MIT licensed,
+    # bundled dependencies
+    # under their own licences,
+    # and the OmniTools name is
+    # a trademark of its owner
+    # (see the .lang, disclosed
+    # in all 26 languages). It
+    # is a collection of
+    # browser utilities (image,
+    # text, number, PDF and
+    # video/audio tools) served
+    # as static files by nginx
+    # in one container on this
+    # one port. No database and
+    # no server-side storage:
+    # the tools run in the
+    # user's browser, files
+    # being processed are not
+    # uploaded to the NAS, and
+    # preferences (theme,
+    # language, bookmarks) live
+    # only in the browser's
+    # localStorage. No volume
+    # is mounted on purpose:
+    # binding an empty TOS data
+    # folder over the web root
+    # would hide the UI, and
+    # there is no data to
+    # persist on the NAS
+    # (privacy disclosed in all
+    # 26 languages).
+    image: iib0011/omni-tools:0.7.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Web interface (80 inside
+    # the container) at
+    # http://<NAS>:18433/.
+    # WARNING: the app has no
+    # login or authentication
+    # at all, so anyone who can
+    # reach this port can open
+    # and use the tools, and
+    # the page is plain HTTP,
+    # so the page and its
+    # assets cross the LAN
+    # unencrypted. Use it only
+    # on a trusted LAN (or
+    # behind a VPN /
+    # authenticating HTTPS
+    # reverse proxy) and never
+    # expose it to the internet
+    # (see the .lang, disclosed
+    # in all 26 languages).
+    # Only this one host port
+    # is published.
+    ports:
+      - "18433:80"
+    # No credential is
+    # packaged and no app
+    # setting is needed; only
+    # the timezone and a
+    # loopback proxy bypass for
+    # the healthcheck.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+    user: "0:0"
+    # Root is explicit. The
+    # official image has no
+    # USER: its entrypoint and
+    # the nginx master process
+    # run as root (binding
+    # port 80), while the nginx
+    # workers run as the nginx
+    # user. This root exemption
+    # is disclosed in the .lang
+    # in all 26 languages.
+    # Third-party API
+    # disclosure: the page
+    # loads a GitHub star
+    # button iframe from
+    # ghbtns.com by default;
+    # the video/audio tools
+    # download the FFmpeg core
+    # from unpkg.com when used,
+    # and some PDF tools
+    # download a Ghostscript
+    # WebAssembly build from
+    # cdn-wasm.b-cdn.net when
+    # used; links to
+    # github.com, discord.gg
+    # and locize.app are
+    # followed only if the user
+    # clicks them. Fonts are
+    # self-hosted in the image
+    # and no telemetry or
+    # analytics is sent. This
+    # is disclosed in the .lang
+    # in all 26 languages.
+    healthcheck:
+      # HTTP probe of the top
+      # page with the image's
+      # own busybox wget (the
+      # image ships no
+      # healthcheck of its own).
+      # Proxy variables are
+      # unset first so the probe
+      # always goes directly to
+      # loopback. Verified live:
+      # exit 0 against the
+      # running server, exit 1
+      # against a wrong port.
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18433
+    protocol: http
