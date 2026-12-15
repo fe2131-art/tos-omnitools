@@ -46,7 +46,7 @@ services:
     image: iib0011/omni-tools:0.7.0
     container_name: __APP_ID__
     restart: unless-stopped
-    # Web interface (80 inside
+    # Web interface (8080 inside
     # the container) at
     # http://<NAS>:18433/.
     # WARNING: the app has no
@@ -68,7 +68,7 @@ services:
     # Only this one host port
     # is published.
     ports:
-      - "18433:80"
+      - "18433:8080"
     # No credential is
     # packaged and no app
     # setting is needed; only
@@ -78,39 +78,89 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
-    user: "0:0"
-    # Root is explicit. The
-    # official image has no
-    # USER: its entrypoint and
-    # the nginx master process
-    # run as root (binding
-    # port 80), while the nginx
-    # workers run as the nginx
-    # user. This root exemption
-    # is disclosed in the .lang
-    # in all 26 languages.
+    # V1 remediation 2026-12-15 (campaign batch B4): runs as
+    # uid 101 (nginx), the uid the nginx workers already ran
+    # as. The stock nginx.conf cannot run as uid 101 (its pid
+    # and temp paths sit under root-owned /run and
+    # /var/cache/nginx, which does not even exist in the
+    # image), so the entrypoint below generates a nginx.conf
+    # under /tmp and starts nginx on container port 8080 with
+    # it (pid, lock and all five temp paths under /tmp/nginx).
+    # No data folder is used by this app.
+    user: "101:101"
     # Third-party API
     # disclosure: the page
     # loads a GitHub star
     # button iframe from
     # ghbtns.com by default;
-    # the video/audio tools
-    # download the FFmpeg core
-    # from unpkg.com when used,
-    # and some PDF tools
+    # video, audio and some
+    # image tools download the
+    # FFmpeg core from
+    # unpkg.com when used, and
+    # the compress-PDF and
+    # protect-PDF tools
     # download a Ghostscript
     # WebAssembly build from
     # cdn-wasm.b-cdn.net when
     # used; links to
     # github.com, discord.gg
     # and locize.app are
-    # followed only if the user
-    # clicks them. Fonts are
-    # self-hosted in the image
-    # and no telemetry or
-    # analytics is sent. This
-    # is disclosed in the .lang
+    # followed only if clicked.
+    # Fonts and translations
+    # are self-hosted and no
+    # telemetry or analytics
+    # is sent. This is
+    # disclosed in the .lang
     # in all 26 languages.
+    # Wrapper: the stock nginx.conf cannot run as uid 101,
+    # so generate a replacement under /tmp/nginx (pid, lock
+    # and all five temp paths there) and start nginx on
+    # container port 8080 with it. The stock entrypoint
+    # scripts are harmless no-ops as uid 101, so the stock
+    # /docker-entrypoint.sh is still exec'd with the new
+    # config. SPA routing (try_files to /index.html) is
+    # reproduced from the image's default.conf.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /tmp/nginx
+        cat > /tmp/nginx/nginx.conf <<'EOF'
+        user nginx;
+        worker_processes auto;
+        error_log /dev/stderr notice;
+        pid /tmp/nginx/nginx.pid;
+        events {
+            worker_connections 1024;
+        }
+        http {
+            include /etc/nginx/mime.types;
+            default_type application/octet-stream;
+            access_log /dev/stdout combined;
+            sendfile on;
+            keepalive_timeout 65;
+            client_body_temp_path /tmp/nginx/client_temp;
+            proxy_temp_path /tmp/nginx/proxy_temp;
+            fastcgi_temp_path /tmp/nginx/fastcgi_temp;
+            uwsgi_temp_path /tmp/nginx/uwsgi_temp;
+            scgi_temp_path /tmp/nginx/scgi_temp;
+            server {
+                listen 8080;
+                server_name localhost;
+                location / {
+                    root /usr/share/nginx/html;
+                    index index.html index.htm;
+                    try_files $$uri $$uri/ /index.html;
+                }
+                error_page 500 502 503 504 /50x.html;
+                location = /50x.html {
+                    root /usr/share/nginx/html;
+                }
+            }
+        }
+        EOF
+        exec /docker-entrypoint.sh nginx -c /tmp/nginx/nginx.conf -g 'daemon off;'
     healthcheck:
       # HTTP probe of the top
       # page with the image's
@@ -124,7 +174,7 @@ services:
       # exit 0 against the
       # running server, exit 1
       # against a wrong port.
-      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
